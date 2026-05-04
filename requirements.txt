@@ -1,0 +1,346 @@
+{% extends "base.html" %}
+{% block title %}Importar Extrato — BPO Financeiro{% endblock %}
+
+{% block content %}
+<div class="top-bar">
+  <div>
+    <div class="page-title">Importar Extrato Bancário</div>
+    <div class="page-subtitle">Suporta OFX, CSV e Excel (.xlsx)</div>
+  </div>
+</div>
+
+<div class="content-area">
+  <div class="grid-2" style="align-items:start">
+
+    <!-- ── Formulário de upload ── -->
+    <div>
+      <div class="card mb-3">
+        <div class="card-header">
+          <div class="card-title">Enviar Arquivo</div>
+        </div>
+        <div class="card-body">
+
+          <div class="form-group">
+            <label>Conta Bancária</label>
+            <select id="sel-conta">
+              <option value="">Carregando contas...</option>
+            </select>
+          </div>
+
+          <!-- Zona de drop do arquivo -->
+          <div id="drop-zone"
+               style="border: 2px dashed var(--border); border-radius:8px; padding:2.5rem 1.5rem;
+                      text-align:center; cursor:pointer; transition:all 0.2s; margin-bottom:1rem;"
+               onclick="document.getElementById('arquivo-input').click()"
+               ondragover="dragOver(event)"
+               ondragleave="dragLeave(event)"
+               ondrop="drop(event)">
+            <div style="font-size:2rem;margin-bottom:0.75rem">📂</div>
+            <div style="font-weight:600;margin-bottom:0.25rem">Clique ou arraste o arquivo aqui</div>
+            <div style="font-size:0.75rem;color:#999">OFX, CSV ou Excel (máx. 16 MB)</div>
+            <input type="file" id="arquivo-input" accept=".ofx,.csv,.xlsx,.xls"
+                   style="display:none" onchange="arquivoSelecionado(this)">
+          </div>
+
+          <!-- Preview do arquivo selecionado -->
+          <div id="arquivo-preview" style="display:none;background:var(--cream);border-radius:6px;
+               padding:0.75rem 1rem;margin-bottom:1rem;display:flex;align-items:center;gap:0.75rem">
+            <span style="font-size:1.25rem" id="arquivo-icone">📄</span>
+            <div style="flex:1;min-width:0">
+              <div style="font-weight:500;font-size:0.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+                   id="arquivo-nome">—</div>
+              <div style="font-size:0.7rem;color:#999" id="arquivo-tamanho">—</div>
+            </div>
+            <button onclick="limparArquivo()" style="background:none;border:none;cursor:pointer;color:#999;font-size:1rem">✕</button>
+          </div>
+
+          <button class="btn btn-primary" id="btn-importar" onclick="importar()" style="width:100%" disabled>
+            ↑ Importar Arquivo
+          </button>
+
+        </div>
+      </div>
+
+      <!-- Adicionar conta bancária -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Adicionar Conta Bancária</div>
+        </div>
+        <div class="card-body">
+          <div class="form-group">
+            <label>Banco</label>
+            <input type="text" id="nova-banco" placeholder="ex: Itaú, Bradesco, Nubank">
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">
+            <div class="form-group">
+              <label>Agência</label>
+              <input type="text" id="nova-agencia" placeholder="0001">
+            </div>
+            <div class="form-group">
+              <label>Conta</label>
+              <input type="text" id="nova-conta" placeholder="12345-6">
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Descrição (apelido)</label>
+            <input type="text" id="nova-descricao" placeholder="ex: Conta Principal, Caixa 2">
+          </div>
+          <button class="btn btn-secondary" style="width:100%" onclick="criarConta()">
+            + Adicionar Conta
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Histórico de importações ── -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Histórico de Importações</div>
+        <button class="btn btn-sm btn-secondary" onclick="carregarHistorico()">↻</button>
+      </div>
+      <div id="historico-content">
+        <div class="empty-state">
+          <div class="icon">📋</div>
+          <p>Carregando histórico...</p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Modal de progresso/resultado -->
+<div id="modal-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.4);
+     z-index:100;display:flex;align-items:center;justify-content:center" hidden>
+  <div class="card" style="width:420px;max-width:90vw">
+    <div class="card-header">
+      <div class="card-title" id="modal-titulo">Importando...</div>
+    </div>
+    <div class="card-body" id="modal-corpo" style="text-align:center;padding:2rem">
+      <div class="loading" style="width:32px;height:32px;border-width:3px;margin:0 auto 1rem"></div>
+      <p style="color:#666">Processando arquivo...</p>
+    </div>
+    <div style="padding:1rem 1.25rem;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:0.5rem" id="modal-acoes">
+      <button class="btn btn-primary" onclick="fecharModal()" style="display:none" id="btn-fechar">Fechar</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let arquivoSel = null;
+
+  // ── Carrega contas bancárias disponíveis ──────────────────────────────
+  async function carregarContas() {
+    const contas = await apiFetch('/api/contas');
+    const sel = document.getElementById('sel-conta');
+    
+    if (!contas || contas.length === 0) {
+      sel.innerHTML = '<option value="">Nenhuma conta cadastrada — adicione abaixo</option>';
+      return;
+    }
+    
+    sel.innerHTML = '<option value="">Selecione a conta bancária...</option>' +
+      contas.map(c => `<option value="${c.id}">${c.banco} — ${c.descricao || c.conta || ''}</option>`).join('');
+  }
+
+  // ── Drag and Drop ─────────────────────────────────────────────────────
+  function dragOver(e) {
+    e.preventDefault();
+    document.getElementById('drop-zone').style.borderColor = 'var(--accent)';
+    document.getElementById('drop-zone').style.background = 'var(--accent-light)';
+  }
+
+  function dragLeave() {
+    document.getElementById('drop-zone').style.borderColor = 'var(--border)';
+    document.getElementById('drop-zone').style.background = '';
+  }
+
+  function drop(e) {
+    e.preventDefault();
+    dragLeave();
+    const file = e.dataTransfer.files[0];
+    if (file) processarArquivo(file);
+  }
+
+  function arquivoSelecionado(input) {
+    if (input.files[0]) processarArquivo(input.files[0]);
+  }
+
+  function processarArquivo(file) {
+    const exts = ['.ofx', '.csv', '.xlsx', '.xls'];
+    const ext = '.' + file.name.split('.').pop().toLowerCase();
+
+    if (!exts.includes(ext)) {
+      toast('Formato não suportado. Use OFX, CSV ou Excel.', 'error');
+      return;
+    }
+
+    arquivoSel = file;
+    
+    // Mostra preview
+    const icones = {'.ofx':'🏦', '.csv':'📊', '.xlsx':'📗', '.xls':'📗'};
+    document.getElementById('arquivo-icone').textContent = icones[ext] || '📄';
+    document.getElementById('arquivo-nome').textContent = file.name;
+    document.getElementById('arquivo-tamanho').textContent = formatBytes(file.size);
+    document.getElementById('arquivo-preview').style.display = 'flex';
+    document.getElementById('btn-importar').disabled = false;
+  }
+
+  function limparArquivo() {
+    arquivoSel = null;
+    document.getElementById('arquivo-preview').style.display = 'none';
+    document.getElementById('arquivo-input').value = '';
+    document.getElementById('btn-importar').disabled = true;
+  }
+
+  function formatBytes(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024*1024)).toFixed(1) + ' MB';
+  }
+
+  // ── Importação ────────────────────────────────────────────────────────
+  async function importar() {
+    const contaId = document.getElementById('sel-conta').value;
+    
+    if (!arquivoSel) { toast('Selecione um arquivo', 'warning'); return; }
+    if (!contaId) { toast('Selecione a conta bancária', 'warning'); return; }
+
+    mostrarModal('Importando arquivo...', `
+      <div class="loading" style="width:32px;height:32px;border-width:3px;margin:0 auto 1rem;border-color:rgba(0,0,0,0.1);border-top-color:var(--accent)"></div>
+      <p style="color:#666">Processando <strong>${arquivoSel.name}</strong>...</p>
+    `);
+
+    const formData = new FormData();
+    formData.append('arquivo', arquivoSel);
+    formData.append('conta_bancaria_id', contaId);
+
+    try {
+      const resp = await fetch('/api/importar', { method: 'POST', body: formData });
+      const data = await resp.json();
+
+      if (data.sucesso) {
+        mostrarModal('Importação Concluída ✓', `
+          <div style="text-align:left">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;margin-bottom:1.5rem">
+              <div style="background:#f0fdf4;border-radius:6px;padding:1rem;text-align:center">
+                <div style="font-size:1.75rem;font-weight:700;color:#15803d">${data.importados}</div>
+                <div style="font-size:0.75rem;color:#666">Importados</div>
+              </div>
+              <div style="background:${data.erros > 0 ? '#fef2f2' : '#f9fafb'};border-radius:6px;padding:1rem;text-align:center">
+                <div style="font-size:1.75rem;font-weight:700;color:${data.erros > 0 ? '#c0392b' : '#6b7280'}">${data.erros}</div>
+                <div style="font-size:0.75rem;color:#666">Com erro</div>
+              </div>
+            </div>
+            ${data.erros > 0 ? `
+              <div style="background:#fef2f2;border-radius:6px;padding:0.875rem;margin-bottom:1rem">
+                <div style="font-weight:600;font-size:0.8rem;margin-bottom:0.5rem;color:#c0392b">Erros encontrados:</div>
+                <div style="font-size:0.75rem;color:#666;font-family:monospace">${data.mensagens_erro.join('<br>')}</div>
+              </div>
+            ` : ''}
+            <p style="font-size:0.85rem;color:#555">
+              Deseja executar a conciliação automática agora?
+            </p>
+          </div>
+        `, true);
+        
+        carregarHistorico();
+        limparArquivo();
+      } else {
+        mostrarModal('Erro na Importação', `
+          <div style="color:#c0392b;font-size:0.9rem">${data.mensagem || 'Erro ao processar arquivo'}</div>
+          ${data.mensagens_erro ? `<div style="margin-top:0.75rem;font-size:0.75rem;font-family:monospace;color:#666">${data.mensagens_erro.join('<br>')}</div>` : ''}
+        `, true);
+      }
+    } catch(e) {
+      mostrarModal('Erro', '<div style="color:#c0392b">Não foi possível processar o arquivo.</div>', true);
+    }
+  }
+
+  // ── Nova conta bancária ───────────────────────────────────────────────
+  async function criarConta() {
+    const banco = document.getElementById('nova-banco').value.trim();
+    if (!banco) { toast('Informe o nome do banco', 'warning'); return; }
+
+    const dados = {
+      banco,
+      agencia: document.getElementById('nova-agencia').value.trim(),
+      conta: document.getElementById('nova-conta').value.trim(),
+      descricao: document.getElementById('nova-descricao').value.trim(),
+    };
+
+    const resp = await apiFetch('/api/contas', { method: 'POST', body: dados });
+    if (resp) {
+      toast('Conta adicionada com sucesso!', 'success');
+      document.getElementById('nova-banco').value = '';
+      document.getElementById('nova-agencia').value = '';
+      document.getElementById('nova-conta').value = '';
+      document.getElementById('nova-descricao').value = '';
+      carregarContas();
+    }
+  }
+
+  // ── Histórico de importações ──────────────────────────────────────────
+  async function carregarHistorico() {
+    const historico = await apiFetch('/api/importacoes');
+    const el = document.getElementById('historico-content');
+
+    if (!historico || historico.length === 0) {
+      el.innerHTML = `<div class="empty-state"><div class="icon">📋</div><p>Nenhuma importação realizada ainda.</p></div>`;
+      return;
+    }
+
+    const statusBadge = s => {
+      const m = {concluido:'badge-green',processando:'badge-blue',erro:'badge-red'};
+      const t = {concluido:'Concluído',processando:'Processando',erro:'Erro'};
+      return `<span class="badge ${m[s]||'badge-gray'}">${t[s]||s}</span>`;
+    };
+
+    el.innerHTML = `<div class="table-wrap"><table>
+      <thead><tr><th>Data</th><th>Arquivo</th><th>Conta</th><th>Registros</th><th>Status</th></tr></thead>
+      <tbody>${historico.map(h => `
+        <tr>
+          <td class="text-mono text-sm">${formatData(h.criado_em)}</td>
+          <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.8rem"
+              title="${h.nome_arquivo}">${h.nome_arquivo}</td>
+          <td style="font-size:0.8rem">${h.banco || '—'}</td>
+          <td class="text-mono text-sm">${h.registros_importados}/${h.total_registros}</td>
+          <td>${statusBadge(h.status)}</td>
+        </tr>
+      `).join('')}</tbody>
+    </table></div>`;
+  }
+
+  // ── Modal ─────────────────────────────────────────────────────────────
+  function mostrarModal(titulo, corpo, mostrarFechar = false) {
+    document.getElementById('modal-titulo').textContent = titulo;
+    document.getElementById('modal-corpo').innerHTML = corpo;
+    document.getElementById('btn-fechar').style.display = mostrarFechar ? 'inline-flex' : 'none';
+    
+    const overlay = document.getElementById('modal-overlay');
+    overlay.removeAttribute('hidden');
+    overlay.style.display = 'flex';
+    
+    if (mostrarFechar) {
+      // Adiciona botão "Ir para Conciliação"
+      const acoes = document.getElementById('modal-acoes');
+      acoes.innerHTML = `
+        <button class="btn btn-secondary" onclick="fecharModal()">Fechar</button>
+        <a href="/conciliacao" class="btn btn-primary">⇄ Ir para Conciliação</a>
+      `;
+    }
+  }
+
+  function fecharModal() {
+    const overlay = document.getElementById('modal-overlay');
+    overlay.style.display = 'none';
+    overlay.setAttribute('hidden', '');
+  }
+
+  // Inicia
+  carregarContas();
+  carregarHistorico();
+</script>
+{% endblock %}

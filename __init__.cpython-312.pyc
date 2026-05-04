@@ -1,0 +1,208 @@
+-- =============================================================
+-- BPO FINANCEIRO - SCHEMA DO BANCO DE DADOS
+-- Versão: 1.0
+-- Descrição: Modelagem completa para sistema de conciliação bancária
+-- =============================================================
+
+-- Habilitar extensões úteis do PostgreSQL
+-- CREATE EXTENSION IF NOT EXISTS "uuid-ossp";  -- descomente se usar PostgreSQL
+
+-- -------------------------------------------------------------
+-- TABELA: empresas
+-- Representa cada cliente do BPO (multiempresa)
+-- -------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS empresas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome TEXT NOT NULL,
+    cnpj TEXT UNIQUE,
+    email TEXT,
+    telefone TEXT,
+    ativo INTEGER DEFAULT 1,         -- 1 = ativo, 0 = inativo
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    atualizado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- -------------------------------------------------------------
+-- TABELA: usuarios
+-- Usuários com acesso ao sistema
+-- -------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS usuarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    senha_hash TEXT NOT NULL,         -- senha sempre armazenada como hash
+    perfil TEXT DEFAULT 'operador',   -- 'admin', 'operador', 'visualizador'
+    empresa_id INTEGER,               -- NULL = acesso a todas empresas (admin BPO)
+    ativo INTEGER DEFAULT 1,
+    ultimo_login TIMESTAMP,
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (empresa_id) REFERENCES empresas(id)
+);
+
+-- -------------------------------------------------------------
+-- TABELA: contas_bancarias
+-- Contas bancárias de cada empresa cliente
+-- -------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS contas_bancarias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL,
+    banco TEXT NOT NULL,              -- ex: "Itaú", "Bradesco", "Nubank"
+    agencia TEXT,
+    conta TEXT,
+    descricao TEXT,                   -- apelido da conta, ex: "Conta Principal"
+    ativa INTEGER DEFAULT 1,
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (empresa_id) REFERENCES empresas(id)
+);
+
+-- -------------------------------------------------------------
+-- TABELA: categorias
+-- Categorias financeiras (aluguel, fornecedores, impostos, etc.)
+-- -------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS categorias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER,               -- NULL = categoria padrão do sistema
+    nome TEXT NOT NULL,
+    tipo TEXT,                        -- 'receita', 'despesa', 'transferencia'
+    cor TEXT DEFAULT '#6B7280',       -- cor para exibição nos gráficos
+    icone TEXT DEFAULT 'tag',
+    ativo INTEGER DEFAULT 1,
+    FOREIGN KEY (empresa_id) REFERENCES empresas(id)
+);
+
+-- Categorias padrão do sistema
+INSERT OR IGNORE INTO categorias (id, nome, tipo, cor) VALUES
+    (1, 'Fornecedores', 'despesa', '#EF4444'),
+    (2, 'Aluguel', 'despesa', '#F97316'),
+    (3, 'Impostos e Taxas', 'despesa', '#EAB308'),
+    (4, 'Folha de Pagamento', 'despesa', '#8B5CF6'),
+    (5, 'Serviços', 'despesa', '#06B6D4'),
+    (6, 'Vendas', 'receita', '#22C55E'),
+    (7, 'Recebimentos', 'receita', '#10B981'),
+    (8, 'Transferências', 'transferencia', '#6B7280'),
+    (9, 'Outros', 'despesa', '#9CA3AF');
+
+-- -------------------------------------------------------------
+-- TABELA: lancamentos_internos
+-- Lançamentos contábeis registrados manualmente no sistema
+-- -------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS lancamentos_internos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL,
+    conta_bancaria_id INTEGER,
+    data_lancamento DATE NOT NULL,
+    valor REAL NOT NULL,              -- positivo = entrada, negativo = saída
+    descricao TEXT NOT NULL,
+    categoria_id INTEGER,
+    numero_documento TEXT,            -- NF, boleto, contrato, etc.
+    observacao TEXT,
+    conciliado INTEGER DEFAULT 0,     -- 0 = pendente, 1 = conciliado
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+    FOREIGN KEY (conta_bancaria_id) REFERENCES contas_bancarias(id),
+    FOREIGN KEY (categoria_id) REFERENCES categorias(id)
+);
+
+-- -------------------------------------------------------------
+-- TABELA: extratos_bancarios
+-- Transações importadas do banco (OFX, CSV, Excel)
+-- -------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS extratos_bancarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL,
+    conta_bancaria_id INTEGER NOT NULL,
+    data_transacao DATE NOT NULL,
+    valor REAL NOT NULL,
+    descricao TEXT NOT NULL,
+    tipo TEXT,                        -- 'credito' ou 'debito'
+    identificador_banco TEXT,         -- ID único do banco (do arquivo OFX)
+    importacao_id INTEGER,            -- qual importação gerou este registro
+    conciliado INTEGER DEFAULT 0,
+    categoria_id INTEGER,             -- categoria sugerida ou confirmada
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+    FOREIGN KEY (conta_bancaria_id) REFERENCES contas_bancarias(id),
+    FOREIGN KEY (categoria_id) REFERENCES categorias(id)
+);
+
+-- -------------------------------------------------------------
+-- TABELA: importacoes
+-- Registro de cada arquivo importado (auditoria)
+-- -------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS importacoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL,
+    conta_bancaria_id INTEGER NOT NULL,
+    usuario_id INTEGER,
+    nome_arquivo TEXT NOT NULL,
+    tipo_arquivo TEXT,                -- 'ofx', 'csv', 'xlsx'
+    total_registros INTEGER DEFAULT 0,
+    registros_importados INTEGER DEFAULT 0,
+    registros_erro INTEGER DEFAULT 0,
+    status TEXT DEFAULT 'processando', -- 'processando', 'concluido', 'erro'
+    mensagem_erro TEXT,
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+    FOREIGN KEY (conta_bancaria_id) REFERENCES contas_bancarias(id),
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
+);
+
+-- -------------------------------------------------------------
+-- TABELA: conciliacoes
+-- Vincula um extrato bancário a um lançamento interno
+-- -------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS conciliacoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL,
+    extrato_id INTEGER NOT NULL,
+    lancamento_id INTEGER NOT NULL,
+    tipo TEXT DEFAULT 'automatica',   -- 'automatica', 'sugestao', 'manual'
+    score_similaridade REAL,          -- 0 a 100, confiança da conciliação automática
+    aprovado_por INTEGER,             -- usuário que aprovou (conciliação manual)
+    aprovado_em TIMESTAMP,
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+    FOREIGN KEY (extrato_id) REFERENCES extratos_bancarios(id),
+    FOREIGN KEY (lancamento_id) REFERENCES lancamentos_internos(id),
+    FOREIGN KEY (aprovado_por) REFERENCES usuarios(id)
+);
+
+-- -------------------------------------------------------------
+-- TABELA: regras_conciliacao
+-- Regras aprendidas para conciliar automaticamente no futuro
+-- -------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS regras_conciliacao (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL,
+    padrao_descricao TEXT NOT NULL,   -- texto ou padrão regex
+    categoria_id INTEGER,
+    tolerancia_dias INTEGER DEFAULT 3,
+    tolerancia_valor REAL DEFAULT 0.01,
+    ativa INTEGER DEFAULT 1,
+    vezes_aplicada INTEGER DEFAULT 0,
+    criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+    FOREIGN KEY (categoria_id) REFERENCES categorias(id)
+);
+
+-- -------------------------------------------------------------
+-- TABELA: historico_categorias
+-- Aprende quais categorias foram usadas para cada descrição
+-- (base para sugestão automática de categorias)
+-- -------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS historico_categorias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    empresa_id INTEGER NOT NULL,
+    descricao_normalizada TEXT NOT NULL,  -- descrição em minúsculas sem acentos
+    categoria_id INTEGER NOT NULL,
+    contador INTEGER DEFAULT 1,           -- quantas vezes esse par foi usado
+    UNIQUE(empresa_id, descricao_normalizada, categoria_id),
+    FOREIGN KEY (empresa_id) REFERENCES empresas(id),
+    FOREIGN KEY (categoria_id) REFERENCES categorias(id)
+);
+
+-- Índices para melhorar performance das consultas mais comuns
+CREATE INDEX IF NOT EXISTS idx_extratos_empresa_data ON extratos_bancarios(empresa_id, data_transacao);
+CREATE INDEX IF NOT EXISTS idx_lancamentos_empresa_data ON lancamentos_internos(empresa_id, data_lancamento);
+CREATE INDEX IF NOT EXISTS idx_conciliacoes_extrato ON conciliacoes(extrato_id);
+CREATE INDEX IF NOT EXISTS idx_conciliacoes_lancamento ON conciliacoes(lancamento_id);

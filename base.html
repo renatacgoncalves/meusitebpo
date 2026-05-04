@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BPO Financeiro — Entrar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --ink: #0f1117;
+    --paper: #f5f3ee;
+    --cream: #ede9e0;
+    --accent: #1a472a;
+    --accent2: #2d6a4f;
+    --gold: #c9a84c;
+    --red: #c0392b;
+    --mono: 'IBM Plex Mono', monospace;
+    --sans: 'IBM Plex Sans', sans-serif;
+  }
+
+  html, body {
+    height: 100%;
+    font-family: var(--sans);
+    background: var(--paper);
+    color: var(--ink);
+  }
+
+  .page {
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  /* ── Left panel ── */
+  .panel-left {
+    background: var(--ink);
+    color: var(--paper);
+    padding: 3rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .panel-left::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 40px,
+      rgba(255,255,255,0.02) 40px,
+      rgba(255,255,255,0.02) 41px
+    );
+  }
+
+  .logo {
+    font-family: var(--mono);
+    font-weight: 600;
+    font-size: 0.85rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--gold);
+    position: relative;
+  }
+
+  .logo span { color: var(--paper); opacity: 0.6; }
+
+  .hero {
+    position: relative;
+  }
+
+  .hero-number {
+    font-family: var(--mono);
+    font-size: clamp(5rem, 10vw, 9rem);
+    font-weight: 600;
+    line-height: 1;
+    color: transparent;
+    -webkit-text-stroke: 1px rgba(255,255,255,0.15);
+    user-select: none;
+    margin-bottom: 1rem;
+  }
+
+  .hero h1 {
+    font-size: 2rem;
+    font-weight: 300;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    max-width: 380px;
+  }
+
+  .hero h1 strong { font-weight: 600; color: var(--gold); }
+
+  .hero-desc {
+    margin-top: 1.5rem;
+    font-size: 0.875rem;
+    line-height: 1.7;
+    opacity: 0.6;
+    max-width: 340px;
+  }
+
+  .features {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    position: relative;
+  }
+
+  .feature {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 0.8rem;
+    opacity: 0.7;
+  }
+
+  .feature::before {
+    content: '→';
+    font-family: var(--mono);
+    color: var(--gold);
+    flex-shrink: 0;
+  }
+
+  /* ── Right panel (form) ── */
+  .panel-right {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3rem;
+    background: var(--paper);
+  }
+
+  .form-card {
+    width: 100%;
+    max-width: 380px;
+  }
+
+  .form-header {
+    margin-bottom: 2.5rem;
+  }
+
+  .form-header h2 {
+    font-size: 1.75rem;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+  }
+
+  .form-header p {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    color: #666;
+  }
+
+  .field {
+    margin-bottom: 1.25rem;
+  }
+
+  .field label {
+    display: block;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #888;
+    margin-bottom: 0.5rem;
+  }
+
+  .field input {
+    width: 100%;
+    padding: 0.875rem 1rem;
+    border: 1.5px solid var(--cream);
+    background: white;
+    font-family: var(--sans);
+    font-size: 0.9rem;
+    color: var(--ink);
+    border-radius: 6px;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    outline: none;
+  }
+
+  .field input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(26,71,42,0.1);
+  }
+
+  .btn-primary {
+    width: 100%;
+    padding: 0.9rem;
+    background: var(--ink);
+    color: var(--paper);
+    border: none;
+    border-radius: 6px;
+    font-family: var(--sans);
+    font-size: 0.9rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.1s;
+    margin-top: 0.5rem;
+  }
+
+  .btn-primary:hover { background: var(--accent); }
+  .btn-primary:active { transform: scale(0.99); }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .demo-hint {
+    margin-top: 1.5rem;
+    padding: 1rem;
+    background: var(--cream);
+    border-radius: 6px;
+    font-size: 0.8rem;
+    color: #666;
+    font-family: var(--mono);
+  }
+
+  .demo-hint strong { color: var(--accent); display: block; margin-bottom: 0.25rem; font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; }
+
+  .error-msg {
+    margin-top: 0.75rem;
+    padding: 0.75rem 1rem;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    color: var(--red);
+    display: none;
+  }
+
+  @media (max-width: 768px) {
+    .page { grid-template-columns: 1fr; }
+    .panel-left { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <!-- Painel esquerdo: apresentação do sistema -->
+  <div class="panel-left">
+    <div class="logo">BPO <span>/</span> Financeiro</div>
+    <div class="hero">
+      <div class="hero-number">∑</div>
+      <h1>Conciliação bancária <strong>inteligente</strong> para escritórios contábeis</h1>
+      <p class="hero-desc">Automatize a comparação entre extratos bancários e lançamentos contábeis. Menos trabalho manual, mais precisão.</p>
+    </div>
+    <div class="features">
+      <div class="feature">Importação OFX, CSV e Excel</div>
+      <div class="feature">Matching automático por valor, data e descrição</div>
+      <div class="feature">Dashboard financeiro por empresa</div>
+      <div class="feature">Relatórios em PDF e Excel</div>
+      <div class="feature">Multiempresa com dados isolados</div>
+    </div>
+  </div>
+
+  <!-- Painel direito: formulário de login -->
+  <div class="panel-right">
+    <div class="form-card">
+      <div class="form-header">
+        <h2>Entrar no sistema</h2>
+        <p>Informe suas credenciais de acesso</p>
+      </div>
+
+      <div class="field">
+        <label>E-mail</label>
+        <input type="email" id="email" placeholder="seu@email.com" autocomplete="email">
+      </div>
+
+      <div class="field">
+        <label>Senha</label>
+        <input type="password" id="senha" placeholder="••••••••" autocomplete="current-password">
+      </div>
+
+      <button class="btn-primary" id="btn-login" onclick="fazerLogin()">
+        Entrar
+      </button>
+
+      <div class="error-msg" id="erro-msg"></div>
+
+      <div class="demo-hint">
+        <strong>Acesso de demonstração</strong>
+        admin@bpo.com &nbsp;|&nbsp; admin123
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Permite login ao pressionar Enter
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter') fazerLogin();
+  });
+
+  async function fazerLogin() {
+    const email = document.getElementById('email').value.trim();
+    const senha = document.getElementById('senha').value;
+    const btn = document.getElementById('btn-login');
+    const erroEl = document.getElementById('erro-msg');
+
+    erroEl.style.display = 'none';
+
+    if (!email || !senha) {
+      mostrarErro('Preencha o e-mail e a senha.');
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Verificando...';
+
+    try {
+      const resp = await fetch('/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, senha })
+      });
+
+      const data = await resp.json();
+
+      if (data.sucesso) {
+        window.location.href = data.redirect || '/dashboard';
+      } else {
+        mostrarErro(data.erro || 'Erro ao fazer login.');
+      }
+    } catch (e) {
+      mostrarErro('Não foi possível conectar ao servidor.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Entrar';
+    }
+  }
+
+  function mostrarErro(msg) {
+    const el = document.getElementById('erro-msg');
+    el.textContent = msg;
+    el.style.display = 'block';
+  }
+</script>
+</body>
+</html>

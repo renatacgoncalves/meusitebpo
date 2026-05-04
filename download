@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Lançamentos — BPO Financeiro{% endblock %}
+
+{% block content %}
+<div class="top-bar">
+  <div>
+    <div class="page-title">Lançamentos Internos</div>
+    <div class="page-subtitle">Registros contábeis para conciliação</div>
+  </div>
+  <div class="top-actions">
+    <button class="btn btn-primary" onclick="abrirFormulario()">+ Novo Lançamento</button>
+  </div>
+</div>
+
+<div class="content-area">
+  <div class="card">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Data</th><th>Descrição</th><th>Categoria</th>
+            <th style="text-align:right">Valor</th><th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="tabela-lancamentos">
+          <tr><td colspan="5" style="text-align:center;padding:2rem;color:#999">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Modal novo lançamento -->
+<div id="modal-lanc" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.4);
+     z-index:100;align-items:center;justify-content:center">
+  <div class="card" style="width:460px;max-width:90vw">
+    <div class="card-header">
+      <div class="card-title">Novo Lançamento</div>
+      <button onclick="fecharFormulario()" style="background:none;border:none;cursor:pointer;font-size:1.2rem;color:#999">✕</button>
+    </div>
+    <div class="card-body">
+      <div class="grid-2">
+        <div class="form-group">
+          <label>Data</label>
+          <input type="date" id="lanc-data">
+        </div>
+        <div class="form-group">
+          <label>Valor (use − para saída)</label>
+          <input type="number" id="lanc-valor" step="0.01" placeholder="-1500.00">
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Descrição</label>
+        <input type="text" id="lanc-desc" placeholder="ex: Pagamento fornecedor ABC">
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label>Categoria</label>
+          <select id="lanc-cat"><option value="">Sem categoria</option></select>
+        </div>
+        <div class="form-group">
+          <label>Nº Documento</label>
+          <input type="text" id="lanc-doc" placeholder="NF, boleto...">
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Observação</label>
+        <input type="text" id="lanc-obs" placeholder="opcional">
+      </div>
+      <div style="display:flex;gap:0.5rem;justify-content:flex-end;margin-top:0.5rem">
+        <button class="btn btn-secondary" onclick="fecharFormulario()">Cancelar</button>
+        <button class="btn btn-primary" onclick="salvarLancamento()">Salvar</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  async function carregarLancamentos() {
+    const dados = await apiFetch('/api/lancamentos');
+    const tbody = document.getElementById('tabela-lancamentos');
+    if (!dados || dados.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state"><div class="icon">📋</div><p>Nenhum lançamento cadastrado.</p></div></td></tr>`;
+      return;
+    }
+    tbody.innerHTML = dados.map(l => `<tr>
+      <td class="text-mono text-sm">${formatData(l.data_lancamento)}</td>
+      <td style="font-size:0.85rem">${l.descricao}</td>
+      <td><span style="font-size:0.75rem;color:#666">${l.categoria_nome || '—'}</span></td>
+      <td class="${classeValor(l.valor)} text-mono" style="text-align:right">${formatMoeda(l.valor)}</td>
+      <td>${l.conciliado ? '<span class="badge badge-green">Conciliado</span>' : '<span class="badge badge-yellow">Pendente</span>'}</td>
+    </tr>`).join('');
+  }
+
+  async function carregarCategorias() {
+    const cats = await apiFetch('/api/categorias');
+    const sel = document.getElementById('lanc-cat');
+    if (cats) cats.forEach(c => sel.innerHTML += `<option value="${c.id}">${c.nome}</option>`);
+  }
+
+  function abrirFormulario() {
+    document.getElementById('lanc-data').value = new Date().toISOString().split('T')[0];
+    document.getElementById('modal-lanc').style.display = 'flex';
+  }
+
+  function fecharFormulario() {
+    document.getElementById('modal-lanc').style.display = 'none';
+  }
+
+  async function salvarLancamento() {
+    const dados = {
+      data_lancamento: document.getElementById('lanc-data').value,
+      valor: parseFloat(document.getElementById('lanc-valor').value),
+      descricao: document.getElementById('lanc-desc').value.trim(),
+      categoria_id: document.getElementById('lanc-cat').value || null,
+      numero_documento: document.getElementById('lanc-doc').value.trim(),
+      observacao: document.getElementById('lanc-obs').value.trim(),
+    };
+    if (!dados.data_lancamento || !dados.valor || !dados.descricao) {
+      toast('Preencha data, valor e descrição', 'warning'); return;
+    }
+    const resp = await apiFetch('/api/lancamentos', { method: 'POST', body: dados });
+    if (resp?.sucesso) { toast('Lançamento salvo!', 'success'); fecharFormulario(); carregarLancamentos(); }
+  }
+
+  carregarLancamentos();
+  carregarCategorias();
+</script>
+{% endblock %}

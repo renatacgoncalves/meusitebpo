@@ -1,0 +1,298 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — BPO Financeiro{% endblock %}
+
+{% block content %}
+<div class="top-bar">
+  <div>
+    <div class="page-title">Dashboard Financeiro</div>
+    <div class="page-subtitle" id="periodo-label">Carregando...</div>
+  </div>
+  <div class="top-actions">
+    <select id="sel-mes" class="btn btn-secondary" style="padding:0.4rem 0.75rem;font-size:0.8rem;">
+      <option value="1">Janeiro</option><option value="2">Fevereiro</option>
+      <option value="3">Março</option><option value="4">Abril</option>
+      <option value="5">Maio</option><option value="6">Junho</option>
+      <option value="7">Julho</option><option value="8">Agosto</option>
+      <option value="9">Setembro</option><option value="10">Outubro</option>
+      <option value="11">Novembro</option><option value="12">Dezembro</option>
+    </select>
+    <select id="sel-ano" class="btn btn-secondary" style="padding:0.4rem 0.75rem;font-size:0.8rem;"></select>
+    <button class="btn btn-primary" onclick="carregarDashboard()">↻ Atualizar</button>
+  </div>
+</div>
+
+<div class="content-area">
+
+  <!-- ── Cards de resumo ── -->
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-label">Entradas</div>
+      <div class="stat-value positive" id="st-entradas">—</div>
+      <div class="stat-meta" id="st-entradas-meta">no período</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Saídas</div>
+      <div class="stat-value negative" id="st-saidas">—</div>
+      <div class="stat-meta" id="st-saidas-meta">no período</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Saldo do Período</div>
+      <div class="stat-value" id="st-saldo">—</div>
+      <div class="stat-meta">entradas − saídas</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Conciliação</div>
+      <div class="stat-value accent" id="st-conciliacao">—</div>
+      <div class="stat-meta" id="st-conciliacao-meta">—</div>
+    </div>
+  </div>
+
+  <!-- ── Linha: gráfico de barras + categorias ── -->
+  <div class="grid-2 mb-3">
+
+    <!-- Fluxo de caixa -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Fluxo de Caixa Diário</div>
+      </div>
+      <div class="card-body" style="padding: 1rem;">
+        <canvas id="grafico-fluxo" height="180"></canvas>
+        <div class="empty-state" id="fluxo-vazio" style="display:none">
+          <div class="icon">📊</div>
+          <p>Nenhuma transação no período</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Distribuição por categoria -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Despesas por Categoria</div>
+      </div>
+      <div class="card-body" style="padding: 1rem 1.25rem;">
+        <div id="lista-categorias">
+          <div class="empty-state">
+            <div class="icon">🏷️</div>
+            <p>Sem dados de categoria</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── Últimas transações ── -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">Últimas Transações</div>
+      <div class="flex gap-1">
+        <a href="/importar" class="btn btn-sm btn-primary">↑ Importar</a>
+        <a href="/conciliacao" class="btn btn-sm btn-secondary">⇄ Conciliar</a>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Descrição</th>
+            <th>Categoria</th>
+            <th style="text-align:right">Valor</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="tabela-transacoes">
+          <tr><td colspan="5" style="text-align:center;padding:2rem;color:#999">Carregando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<!-- Chart.js para os gráficos -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+  let graficoFluxo = null;
+  const hoje = new Date();
+
+  // Preenche seletor de anos
+  const selAno = document.getElementById('sel-ano');
+  for (let a = hoje.getFullYear(); a >= hoje.getFullYear() - 3; a--) {
+    selAno.innerHTML += `<option value="${a}">${a}</option>`;
+  }
+
+  // Seleciona o mês e ano atual
+  document.getElementById('sel-mes').value = hoje.getMonth() + 1;
+
+  async function carregarDashboard() {
+    const mes = document.getElementById('sel-mes').value;
+    const ano = document.getElementById('sel-ano').value;
+
+    const meses = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+    document.getElementById('periodo-label').textContent = `${meses[mes-1]} / ${ano}`;
+
+    // Carrega resumo
+    const resumo = await apiFetch(`/api/dashboard/resumo?mes=${mes}&ano=${ano}`);
+    if (!resumo) return;
+
+    // Atualiza cards
+    const r = resumo.resumo;
+    document.getElementById('st-entradas').textContent = formatMoeda(r.entradas);
+    document.getElementById('st-saidas').textContent = formatMoeda(r.saidas);
+
+    const saldoEl = document.getElementById('st-saldo');
+    saldoEl.textContent = formatMoeda(r.saldo);
+    saldoEl.className = 'stat-value ' + (r.saldo >= 0 ? 'positive' : 'negative');
+
+    const c = resumo.conciliacao;
+    document.getElementById('st-conciliacao').textContent = `${c.percentual}%`;
+    document.getElementById('st-conciliacao-meta').textContent =
+      `${c.conciliados} de ${c.total} conciliados`;
+
+    // Gráfico de fluxo
+    renderizarFluxo(resumo.fluxo_diario);
+
+    // Categorias
+    renderizarCategorias(resumo.por_categoria, r.saidas);
+
+    // Tabela de transações
+    carregarTransacoes();
+  }
+
+  function renderizarFluxo(dados) {
+    const canvas = document.getElementById('grafico-fluxo');
+    const vazio = document.getElementById('fluxo-vazio');
+
+    if (!dados || dados.length === 0) {
+      canvas.style.display = 'none';
+      vazio.style.display = 'block';
+      return;
+    }
+
+    canvas.style.display = 'block';
+    vazio.style.display = 'none';
+
+    const labels = dados.map(d => {
+      const dt = new Date(d.data + 'T12:00:00');
+      return `${dt.getDate()}/${dt.getMonth()+1}`;
+    });
+
+    if (graficoFluxo) graficoFluxo.destroy();
+
+    graficoFluxo = new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [
+          {
+            label: 'Entradas',
+            data: dados.map(d => d.entradas || 0),
+            backgroundColor: 'rgba(39,174,96,0.7)',
+            borderRadius: 3,
+          },
+          {
+            label: 'Saídas',
+            data: dados.map(d => d.saidas || 0),
+            backgroundColor: 'rgba(192,57,43,0.7)',
+            borderRadius: 3,
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'top', labels: { font: { family: 'IBM Plex Sans', size: 11 }, boxWidth: 10 } },
+          tooltip: {
+            callbacks: {
+              label: ctx => `${ctx.dataset.label}: ${new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(ctx.parsed.y)}`
+            }
+          }
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { font: { size: 10 } } },
+          y: {
+            ticks: {
+              font: { size: 10 },
+              callback: v => 'R$ ' + new Intl.NumberFormat('pt-BR').format(v)
+            }
+          }
+        }
+      }
+    });
+  }
+
+  function renderizarCategorias(categorias, totalSaidas) {
+    const el = document.getElementById('lista-categorias');
+
+    if (!categorias || categorias.length === 0) {
+      el.innerHTML = `<div class="empty-state"><div class="icon">🏷️</div><p>Sem dados de categoria</p></div>`;
+      return;
+    }
+
+    el.innerHTML = categorias.map(cat => {
+      const pct = totalSaidas > 0 ? Math.round((cat.total / totalSaidas) * 100) : 0;
+      const cor = cat.cor || '#6b7280';
+      return `
+        <div style="margin-bottom:0.9rem">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.25rem">
+            <span style="font-size:0.8rem;font-weight:500">${cat.categoria || 'Sem categoria'}</span>
+            <span style="font-family:monospace;font-size:0.75rem;color:#666">${formatMoeda(cat.total)}</span>
+          </div>
+          <div style="height:5px;background:#f0ece4;border-radius:99px;overflow:hidden">
+            <div style="height:100%;width:${pct}%;background:${cor};border-radius:99px;transition:width 0.5s ease"></div>
+          </div>
+          <div style="font-size:0.7rem;color:#999;margin-top:0.15rem">${pct}% das saídas</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function carregarTransacoes() {
+    const transacoes = await apiFetch('/api/dashboard/transacoes?limite=15');
+    if (!transacoes) return;
+
+    const tbody = document.getElementById('tabela-transacoes');
+
+    if (transacoes.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5">
+        <div class="empty-state"><div class="icon">📋</div><p>Nenhuma transação encontrada.<br><a href="/importar" style="color:#1a472a">Importe um extrato bancário</a> para começar.</p></div>
+      </td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = transacoes.map(t => {
+      const statusBadge = t.conciliado
+        ? '<span class="badge badge-green">Conciliado</span>'
+        : '<span class="badge badge-yellow">Pendente</span>';
+
+      const catBadge = t.categoria_nome
+        ? `<span style="display:inline-flex;align-items:center;gap:0.3rem;font-size:0.75rem">
+             <span style="width:7px;height:7px;border-radius:50%;background:${t.categoria_cor||'#ccc'};display:inline-block"></span>
+             ${t.categoria_nome}
+           </span>`
+        : '<span style="color:#ccc;font-size:0.75rem">—</span>';
+
+      const valorClass = t.valor >= 0 ? 'amount-positive' : 'amount-negative';
+
+      return `<tr>
+        <td class="text-mono text-sm">${formatData(t.data_transacao)}</td>
+        <td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${t.descricao}">${t.descricao}</td>
+        <td>${catBadge}</td>
+        <td class="${valorClass}" style="text-align:right">${formatMoeda(t.valor)}</td>
+        <td>${statusBadge}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  // Inicia ao carregar a página
+  carregarDashboard();
+
+  // Atualiza ao mudar período
+  document.getElementById('sel-mes').addEventListener('change', carregarDashboard);
+  document.getElementById('sel-ano').addEventListener('change', carregarDashboard);
+</script>
+{% endblock %}
